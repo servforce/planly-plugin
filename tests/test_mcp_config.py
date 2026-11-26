@@ -23,7 +23,7 @@ class McpConfigTest(unittest.TestCase):
         self.temp = tempfile.TemporaryDirectory()
         self.addCleanup(self.temp.cleanup)
         self.plugin = Path(self.temp.name) / "plugin"
-        self.config = self.plugin / "skills/planly-solver/config"
+        self.config = self.plugin / "skills/planly-integrated-planning-assistant/config"
         self.config.mkdir(parents=True)
         for name in ("system-endpoint.json", "oauth-client.json"):
             (self.config / name).write_bytes((builder.SKILL / "config" / name).read_bytes())

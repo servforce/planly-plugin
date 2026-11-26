@@ -210,7 +210,7 @@ class CodexPluginRuntimeTest(unittest.TestCase):
         self.assertEqual("notLoggedIn", status["authStatus"])
         login = self.rpc("mcpServer/oauth/login", {"name": status["name"], "timeoutSecs": 20})
         query = parse_qs(urlsplit(login["authorizationUrl"]).query)
-        public = json.loads((ROOT / "plugins/planly/skills/planly-solver/config/oauth-client.json").read_text())
+        public = json.loads((ROOT / "plugins/planly/skills/planly-integrated-planning-assistant/config/oauth-client.json").read_text())
         self.assertEqual([public["client_id"]], query["client_id"])
         self.assertEqual(["code"], query["response_type"])
         self.assertEqual(["S256"], query["code_challenge_method"])

@@ -16,9 +16,9 @@ from unittest import mock
 
 
 ROOT = Path(__file__).resolve().parents[1] / "plugins/planly"
-SCRIPT = ROOT / "skills/planly-solver/scripts/configure_codex_gateway_mcp.py"
+SCRIPT = ROOT / "skills/planly-integrated-planning-assistant/scripts/configure_codex_gateway_mcp.py"
 SYSTEM_ENDPOINT = (
-    ROOT / "skills/planly-solver/config/system-endpoint.json"
+    ROOT / "skills/planly-integrated-planning-assistant/config/system-endpoint.json"
 )
 PAT = "gwpat_xxx"
 

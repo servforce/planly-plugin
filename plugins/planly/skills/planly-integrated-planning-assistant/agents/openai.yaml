@@ -1,0 +1,6 @@
+interface:
+  display_name: "Planly 规划助理"
+  icon_small: "./assets/icon.png"
+  icon_large: "./assets/logo.png"
+  short_description: "分析规划场景，提交求解并解释结果"
+  default_prompt: "使用 $planly-integrated-planning-assistant 作为 Planly 规划助理，按我的需求选择求解场景、准备参数，并查看求解结果。"

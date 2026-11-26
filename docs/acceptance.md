@@ -1,8 +1,10 @@
 # Planly 独立 MCP 与 MCP Apps 验收
 
-当前源码版本：1.3.13（2026-11-04，源码与 annotated 标签 `v1.3.13` 已按用户后续授权推送 GitHub）。此前本地准备阶段及 `v1.3.12` 等版本的发布记录保留在下文。包内实现与真实宿主体验分开验收，未验证不算通过。
+本地候选 `1.3.16` 内置 `planly-integrated-planning-assistant`。解包后核对市场与插件清单、MCP 配置和 Skill 文件，运行包内测试。在提供场景版本工具的 Gateway 上验收场景匹配、版本选择、任务创建与结果展示。
 
-## 自动化范围
+核对短任务是否在当前轮跟进、完成通知是否按原任务编号回到发起会话。模拟无法订阅的宿主，验证当轮续查和达到等待时限后的反馈。单独验证用户明确只提交时只收到创建回执。
+
+## v1.3.13 自动化范围
 
 - Manifest 不再引用 App，恰好声明 Planly HTTP MCP；Logo 与 Skill 完整。
 - 插件、内置 Skill 与 Gateway 源 Skill 的版本统一为 `1.3.13`，两份公开 Skill 的 16 个文件逐字节一致；展示名称与默认提示仍为「Planly 规划助理」。插件标识 `planly`、Skill 标识与调用名 `planly-solver`、市场身份 `personal`、市场展示名 `Planly Plugins` 和品牌资源保持不变；`v1.3.13` 已推送，标签继续指向原已验证提交。
@@ -126,7 +128,7 @@ v1.3.2 将公开配置和生成的 `.mcp.json` 精确更新为 `gateway:mcp offl
 
 - 插件无 App 依赖不代表 OAuth 不需要用户同意。
 - 桌面端/Codex 的 MCP 工具可调用，不代表 CLI、IDE 和桌面 GUI 都具备相同 UI 能力。
-- 导入直接声明 MCP 的 GitHub 插件当前为 Desktop only；ChatGPT 网页端接入不在本包验收声明中。
+- 本包以桌面客户端为验收目标。GitHub 导入包直接声明 MCP 时可能带有 Desktop only 标记。网页版目录条目的安装、OAuth 和工具调用需在对应网页条目中另行实测。[OpenAI 适用范围](https://learn.chatgpt.com/docs/enterprise/plugin-management#desktop-only-plugins)
 - 不为兼容测试修改 Logto 注册、Gateway 权限或 CSP；遇到不兼容应记录真实错误并停止。
 
 

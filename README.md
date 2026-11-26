@@ -5,22 +5,28 @@ Planly 规划助理：Skill + 插件自带 Gateway MCP + 宿主 OAuth；在支�
 | 项目 | 当前值 |
 | --- | --- |
 | Plugin 标识 | `planly` |
-| Skill 标识 | `planly-solver` |
+| Skill 标识 | `planly-integrated-planning-assistant` |
 | 插件内 MCP 名 | `planly`（业务工具仍为 `gateway.*`） |
 | 展示名称 | Planly 规划助理 |
-| Plugin / Skill 版本 | **1.3.14**（本地候选已提交，未推送或打 tag） |
+| Plugin / Skill 版本 | **1.3.16**（本地候选） |
 | Gateway MCP | `https://app.planly.cn/mcp` |
 | OAuth Issuer | `https://auth.planly.cn/oidc`（由 Gateway 发现元数据提供） |
 
-**1.3.14 本地候选：** 使用用户指定的 Planly Website 黑色 P 形路径标志，替换 Plugin 的小图标与深浅横排 logo，给内置 Skill 增加包内图标和 UI 引用。Gateway 与 Plugin 的 18 个公开 Skill 文件逐字节同步，业务指导与公开连接配置保持不变。本次品牌源文件和分发资料作本地 Git 提交，未推送、打 tag 或更新用户安装。见 [版本说明](docs/releases/v1.3.14.md)。
+当前候选内置 `planly-integrated-planning-assistant`。用户通过 OAuth 登录后可在会话中选择场景、提交求解并查看结果。Skill 按场景版本准备参数，Gateway 负责权限、积分和实际执行。
 
-**接入与验收：** 双组选项需要配套 Gateway 更新；约束模式映射当前 ImageVersion 的真实公开方案，缺少对应模式时展示实际可用方案，不修改引擎权重。自动化与隔离原生协议测试不代替真实 GPT Desktop 安装、登录、续期和图形渲染验收。详见 [验收清单](docs/acceptance.md)。
+真实桌面客户端的安装、登录、续期与卡片展示按验收清单验证。[验收清单](docs/acceptance.md) · [品牌图标说明](docs/releases/v1.3.14.md)
 
 **保留的续期修复：** 服务器级 OAuth scopes 固定为 `gateway:mcp` 与 `offline_access`。前者是唯一 Gateway 业务权限，后者只请求 OAuth 离线续期，不授予资料、组织或管理权限。v1.3.1 及更早版本即使服务端允许 refresh token，也会因未请求 `offline_access` 而只拿到 access token；客户端不会自动获得本次包更新。详见 [scope 规范与验证边界](docs/oauth-scopes.md)。
 
 ## 安装与使用
 
-GitHub 现有的已发布版本仍为 `v1.3.13`，以下命令安装该已发布版本；本地 `1.3.14` 候选尚未发布：
+### ChatGPT 网页端和桌面端
+
+在 ChatGPT 的 **Plugins** 目录搜索并安装 **Planly**。按提示登录 Planly 并授权，然后在新对话中选择 Planly，查询账号的可用积分。[打开插件市场](https://chatgpt.com/plugins) · [ChatGPT 插件接入手册](https://github.com/servforce/planly-agent-connect/blob/main/docs/integrations/chatgpt.md)
+
+### 用 Codex CLI 安装 GitHub 版本
+
+以下命令安装 GitHub 已发布的 `v1.3.13`。本地 `1.3.16` 候选尚未发布。
 
 ```bash
 codex plugin marketplace add servforce/planly-plugin --ref v1.3.13
@@ -28,54 +34,41 @@ codex plugin marketplace add servforce/planly-plugin --ref v1.3.13
 
 2026-11-05 起，当前仓库地址为 `servforce/planly-plugin`；历史 tag 及其内容保持原样。
 
-旧版远端 `v1.3.11` 仍保留「Planly 场景求解」展示名称，不含本次更名和版本同步。在支持 Plugins Directory 的桌面客户端找到 **Planly** 插件并安装，启用插件内 `planly` MCP，在宿主 Authenticate 入口完成 OAuth，然后开启新会话：
+添加 GitHub 版本后，在 Codex CLI 的 `/plugins` 中选择该 marketplace，安装 **Planly** 并按提示授权。固定标签安装会使用该标签中的 Skill。
+
+### 用 Codex CLI 安装本地场景版
+
+解压后进入 `planly-plugin` 目录，运行 `codex plugin marketplace add .`。打开 `/plugins`，从 **Planly Plugins** 安装 **Planly**，并按提示授权插件的 MCP 连接。场景流程需要 Gateway 提供场景版本工具。
+
+在新会话中调用新版 Skill。
 
 ```text
-$planly-solver 查看我最近成功的任务，并展示地图和 Gantt
+$planly-integrated-planning-assistant 查看我最近成功的任务，并展示地图和甘特图
 ```
 
-固定旧 tag 的 marketplace 不会因刷新自动切到新 tag；需先更新 Git ref，再更新插件。已有用户级 Gateway 连接和历史插件不自动删除；如出现两套工具，应确认当前插件连接及账号后选择，不混用或静默切换。插件 OAuth 不继承旧远端 App 的授权，可能需要重新登录。
-
-本地候选可在独立测试客户端从本仓库根目录执行 `codex plugin marketplace add .`，无需远端 tag；不要通过修改用户现有配置替代插件安装。CLI/IDE 的纯文本界面不等于支持可视化宿主。
-
-### 客户端范围
+### GitHub 导入包的客户端范围
 
 - 采用受支持的 `.codex-plugin/plugin.json` + `.mcp.json` 兼容布局，面向支持插件 HTTP MCP/OAuth 的桌面端/Codex。
-- 直接声明 MCP 的 GitHub 插件按当前平台规则为 **Desktop only**，不声称在 ChatGPT 网页端可通过同一方式使用；网页端 App 接入另行处理。[官方范围](https://learn.chatgpt.com/docs/enterprise/plugin-management#desktop-only-plugins)
+- 直接从本仓库导入的桌面插件在 `.mcp.json` 里声明 MCP，并使用本机 OAuth 回调。此类 GitHub 导入包可能被 ChatGPT 标为 **Desktop only**。[OpenAI 导入包适用范围](https://learn.chatgpt.com/docs/enterprise/plugin-management#desktop-only-plugins)
 - MCP Apps 是否渲染、全屏是否可用，必须在实际目标客户端验证；没有 `supports_ui=true` 之类包内开关能替代宿主能力。
 
 ## MCP 和 OAuth
 
 `.codex-plugin/plugin.json` 引用 `.mcp.json`，不再包含 `apps`，也不发布 `.app.json`。MCP 连接配置由公开源文件生成：
 
-- `skills/planly-solver/config/system-endpoint.json`：唯一端点来源。
-- `skills/planly-solver/config/oauth-client.json`：原有公开 Client ID、回调、最小业务 scope 与续期 scope，不含秘密。
+- `skills/planly-integrated-planning-assistant/config/system-endpoint.json`：唯一端点来源。
+- `skills/planly-integrated-planning-assistant/config/oauth-client.json`：原有公开 Client ID、回调、最小业务 scope 与续期 scope，不含秘密。
 - `scripts/build_mcp_config.py`：确定性生成 `.mcp.json`，`--check` 检查同步而不写文件。
 
 使用 `type=http`、`url`、`oauth.clientId`、`oauth.callbackUrl`，并由同一公开源生成 **`mcpServers.planly.scopes=["gateway:mcp","offline_access"]`**（与 `oauth` 同级，不是 `oauth.scopes`）。`offline_access` 只用于让授权服务器签发 refresh token，Token 存储、刷新与轮换仍由宿主管理；它不扩大 Gateway API 权限。服务器级 scopes 已通过原生授权请求的隔离验证；目标桌面版本的完整换码与续期仍须实测。resource 继续来自 Gateway Protected Resource Metadata，不伪造第二套资源身份；不能再假定发现文档会自动选择正确权限。[插件 OAuth](https://learn.chatgpt.com/docs/extend/mcp#plugin-provided-mcp-servers)
 
-当前候选仅更新品牌资源和 Skill 图标，沿用 `1.3.13` 的公开 Gateway 端点、OAuth Client ID、回调与 scopes，不重新注册或放宽服务端认证。新版连接通过 Gateway 元数据发现 `https://auth.planly.cn/oidc`，并请求新 resource `https://app.planly.cn/mcp`；旧域协议入口已返回 410，不把跳转或保留旧 Token 当作迁移完成。客户端需更新插件并按宿主流程重新授权；宿主若忽略公开客户端配置、使用不匹配回调、请求错误 scope/resource 或要求 DCR，应停止并检查兼容性，不降级 PAT、放宽校验或添加第二条用户级 MCP。
+插件连接 `https://app.planly.cn/mcp`，通过 Gateway 元数据发现 `https://auth.planly.cn/oidc`，并按宿主流程完成授权。出现 OAuth 配置不匹配时，按验收清单核对客户端版本和请求参数。[验收清单](docs/acceptance.md)
 
 用户自行完成登录和同意授权；Token 交换、存储及刷新归宿主管理。包内不含 PAT、Token、Client Secret、业务数据或环境文件，不读取用户 OAuth 凭证缓存。独立 Skill 的用户级自动配置脚本仅用于明确的独立安装，不用于修复插件未加载。
 
 ## MCP Apps UI
 
-```text
-Planly Plugin 自带 MCP → Gateway /mcp
-                          ├─ 业务工具与只读展示工具
-                          ├─ 安全展示数据
-                          └─ resources/read 返回 HTML
-                                      ↓
-                           客户端沙箱：会话内 / 全屏
-```
-
-公共卡片由 Gateway 提供；引擎随 ImageVersion 分别交付地图和 Gantt 两份资源，再由 Gateway 校验、导入和分发。全部 / 单工程师路线属于地图状态，规划回放属于地图大屏，不新增第三份资源。Plugin 不捆绑这些 HTML，不直接访问引擎、业务 REST 或完整结果归档。
-
-Skill 从 Gateway 的任务展示提示分别获取 `map_display_tool_name`、`gantt_display_tool_name`，与当前可信工具目录核对后按意图请求只读展示，不拼版本工具名。地图工具只传 `job_id` 和可选 `engineer_id`，Gantt 工具只传 `job_id`，不传 `view` 切换页面。地图下方 Gantt 入口只发送意图，Skill 在下一条消息重新核对并调用 Gantt 工具。无 UI、版本未就绪或权限失效时明确说明，提供可用摘要与真实网页入口；不会创建新任务或换版本“修复”展示。选择卡只回传意图，创建任务仍需当前草稿的明确确认。协议机制见 [官方 MCP Apps UI 文档](https://developers.openai.com/plugins/build/chatgpt-ui)。
-
-上述双工具 / 双资源为已冻结的接入契约，不代表 Gateway、引擎或真实宿主已完成迁移。提示缺失或目录未就绪时降级为摘要和网页入口，不回退旧单工具契约，也不把只读调用成功当作 UI 已渲染。
-
-当前 `1.3.14` 候选的公开 Skill 与 Gateway 本地源逐字节一致，仅更换品牌图标和版本声明。来源指纹与验证边界见 [同步记录](docs/gateway-skill-sync.md)。候选已作本地提交，未推送；用户安装及上游部署独立处理，Gateway 应用版本独立管理。
+任务成功后，用户可从任务状态卡打开排程或路线。插件通过 `gw_gantt` 和 `gw_map` 查询该任务的展示数据。宿主使用 Gateway 已发布的页面资源。只支持文字的宿主通过 `gateway.solver_jobs.get_result` 展示同一任务的业务摘要、明细覆盖范围及详情页链接。
 
 ## 本地验证
 
@@ -90,11 +83,14 @@ python3 -m unittest discover -s tests -p 'test_*.py' -v
 
 设置 `PLANLY_CODEX_BIN` 可额外运行真实 Codex 二进制的隔离协议测试，详见验收清单；默认不自动安装客户端。原生 MCP/OAuth 请求与资源读取通过仍不代表实际桌面 UI 已渲染。
 
+## 1.3.16 变更
+
+- 创建求解任务后主动跟进。短任务默认在当前轮等待，确认长任务的完成通知能回到原会话后可异步交付。宿主到达等待上限时可按原任务编号续查。[版本说明](docs/releases/v1.3.16.md)
+
 ## 1.3.14 变更
 
-- 本地品牌候选采用黑色 P 形路径标志、官方白底平台图标与黑色／反白横排组合。
-- Skill 新增包内小／大图标与 UI 声明，18 个文件与 Gateway 本地源逐字节一致。
-- 本地源码及分发资料已提交，未推送、打 tag 或部署；现有公开安装版本仍为 `v1.3.13`。
+- 内置 `planly-integrated-planning-assistant`，按场景版本准备参数、提交求解、核对状态和交付结果。
+- 场景版包含 Gateway 当前 Skill 的 12 个公开文件，支持通过本地压缩包安装。此前的品牌更新见版本说明。[品牌图标说明](docs/releases/v1.3.14.md)
 
 ## 1.3.13 变更
 
@@ -214,4 +210,4 @@ python3 -m unittest discover -s tests -p 'test_*.py' -v
 
 `tests/brand-assets-baseline.json` 记录源路径、尺寸与 SHA-256，独立仓库测试无需访问 Gateway。横排字标已经转为图形，不加载运行时字体；完整许可从 `source/wordmark/fonts/OFL-Quicksand.txt` 同步到 `assets/OFL-Quicksand.txt`，不再交付未使用的 Outfit 许可，不代表软件或商标采用相同许可。
 
-市场技术标识保留 `personal`，展示名为 `Planly Plugins`。当前 `1.3.14` 仅为本地品牌候选，历史标签不变；未更新远端 App、OAuth 登录页或已安装客户端。
+市场技术标识为 `personal`，展示名为 `Planly Plugins`。

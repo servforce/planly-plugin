@@ -14,7 +14,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 PLUGIN = ROOT / "plugins/planly"
-SKILL = PLUGIN / "skills/planly-solver"
+SKILL = PLUGIN / "skills/planly-integrated-planning-assistant"
 spec = importlib.util.spec_from_file_location(
     "planly_public_config", SKILL / "scripts/configure_codex_gateway_mcp.py"
 )
@@ -23,7 +23,7 @@ spec.loader.exec_module(public_config)
 
 
 def render_mcp_config(plugin: Path = PLUGIN) -> bytes:
-    config = plugin / "skills/planly-solver/config"
+    config = plugin / "skills/planly-integrated-planning-assistant/config"
     endpoint = public_config.load_system_endpoint(config / "system-endpoint.json")
     client = public_config.load_oauth_client(config / "oauth-client.json")
     url = public_config.system_mcp_url(endpoint)
