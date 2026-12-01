@@ -26,7 +26,7 @@ CODEX = os.environ.get("PLANLY_CODEX_BIN")
 URI = "ui://planly-test/result.html"
 MIME = "text/html;profile=mcp-app"
 HTML = "<!doctype html><html><body>synthetic UI transport fixture</body></html>"
-TOOL = "gateway.ui.result_" + "1" * 32
+TOOL = "planly.solver_jobs.get_route_map_card"
 
 
 @unittest.skipUnless(CODEX, "Set PLANLY_CODEX_BIN for isolated native-client smoke tests")

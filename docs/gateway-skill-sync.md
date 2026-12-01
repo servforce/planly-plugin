@@ -1,5 +1,7 @@
 # Gateway Skill 同步记录
 
+本地候选 `1.3.17` 从 `planly-agent-connect` 构建的 Skill ZIP 同步 12 个公开文件。Skill 调用统一使用 `planly.` 工具名。[版本说明](releases/v1.3.17.md)
+
 本地候选 `1.3.16` 从 Gateway 的 `skills/planly-integrated-planning-assistant/` 同步任务跟进、地址推荐预选、选择回传核对、场景版本选择、求解简报和首次完成回报的图表指引。12 个公开 Skill 文件按 Gateway 当前工作区同步，供插件安装使用。[版本说明](releases/v1.3.16.md)
 
 此前的 `1.3.14` 品牌候选于 2026-11-17 提交，包含黑色 P 形路径品牌及 Skill 图标。历史品牌变更见版本说明。[品牌图标说明](releases/v1.3.14.md)

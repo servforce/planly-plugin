@@ -19,7 +19,7 @@ class PluginPackageTest(unittest.TestCase):
         manifest = json.loads((PLUGIN / ".codex-plugin/plugin.json").read_text())
         version = (ROOT / "VERSION").read_text().strip()
         self.assertRegex(version, r"^\d+\.\d+\.\d+$")
-        self.assertEqual("1.3.16", version)
+        self.assertEqual("1.3.17", version)
         self.assertEqual(version, manifest["version"])
         self.assertEqual(version, (SKILL / "VERSION").read_text().strip())
         frontmatter = (SKILL / "SKILL.md").read_text().split("---", 2)[1]
@@ -167,9 +167,10 @@ class PluginPackageTest(unittest.TestCase):
         for name in references:
             self.assertIn("references/" + name, main)
         content = main + "".join((SKILL / "references" / name).read_text() for name in references)
-        for tool in ("gateway.scenarios.list_available", "gateway.scenarios.get_detail", "gateway.map.geocode_batch",
-                     "gateway.solver_jobs.create", "gateway.solver_jobs.get_detail", "gateway.solver_jobs.get_result",
-                     "gw_map", "gw_gantt"):
+        for tool in ("planly.credits.get", "planly.scenarios.list_available", "planly.scenarios.get_detail", "planly.addresses.geocode_batch",
+                     "planly.solver_jobs.create", "planly.solver_jobs.get_status", "planly.solver_jobs.get_business_result",
+                     "planly.solver_jobs.list", "planly.solver_jobs.get_route_map_card", "planly.solver_jobs.get_gantt_card",
+                     "planly.ui.prepare_choice_card"):
             self.assertIn(tool, content)
         self.assertIn("scenario_version_id", content)
         self.assertIn("`expected_solve_duration`", main)

@@ -115,10 +115,11 @@ class ConfigureCodexGatewayMcpTest(unittest.TestCase):
             f"export GATEWAY_MCP_PAT='{PAT}'\n", encoding="utf-8"
         )
         config_path = self.codex_home / "config.toml"
+        url = MODULE.system_mcp_url(MODULE.load_system_endpoint())
         config_path.write_text(
             "model = \"gpt-example\"\n\n"
             "[mcp_servers.gateway]\n"
-            "url = \"http://old.example/mcp\"\n"
+            f'url = "{url}"\n'
             "bearer_token_env_var = \"OLD_TOKEN\"\n\n"
             "[mcp_servers.other]\n"
             "url = \"https://other.example/mcp\"\n",
@@ -131,9 +132,11 @@ class ConfigureCodexGatewayMcpTest(unittest.TestCase):
         self.assert_secret_not_output(first)
         self.assertTrue(json.loads(first.stdout)["changed"])
         self.assertTrue(json.loads(first.stdout)["pat_verified"])
+        self.assertEqual("gateway", json.loads(first.stdout)["server_name"])
 
         content = config_path.read_text(encoding="utf-8")
         parsed = tomllib.loads(content)
+        self.assertNotIn("planly", parsed["mcp_servers"])
         self.assertEqual("gpt-example", parsed["model"])
         self.assertEqual(
             "https://other.example/mcp",
@@ -277,7 +280,7 @@ class ConfigureCodexGatewayMcpTest(unittest.TestCase):
         endpoint = MODULE.load_system_endpoint(endpoint_path)
 
         rendered = MODULE.render_config("", {}, PAT, endpoint)
-        generated = tomllib.loads(rendered)["mcp_servers"]["gateway"]
+        generated = tomllib.loads(rendered)["mcp_servers"]["planly"]
 
         self.assertEqual(
             "https://new-environment.example/mcp",
@@ -340,15 +343,17 @@ class ConfigureCodexGatewayMcpTest(unittest.TestCase):
             before = self.run_script("status", auth=None)
             result = self.run_script("apply", auth=None)
         self.assertEqual("missing", json.loads(before.stdout)["config_status"])
+        self.assertEqual("planly", json.loads(before.stdout)["server_name"])
         self.assertEqual(0, result.returncode, result.stderr)
         payload = json.loads(result.stdout)
         self.assertTrue(payload["changed"])
         self.assertEqual("configured", payload["config_status"])
+        self.assertEqual("planly", payload["server_name"])
         self.assertEqual("oauth", payload["mcp_auth"])
         self.assertEqual("unknown", payload["oauth_login_status"])
         self.assertEqual("unverified", payload["connection_status"])
         path = self.codex_home / "config.toml"
-        self.assertEqual({"mcp_servers": {"gateway": {
+        self.assertEqual({"mcp_servers": {"planly": {
             "url": MODULE.system_mcp_url(MODULE.load_system_endpoint()),
             "oauth_resource": MODULE.system_mcp_url(MODULE.load_system_endpoint()),
             "scopes": ["gateway:mcp", "offline_access"],
@@ -386,6 +391,7 @@ class ConfigureCodexGatewayMcpTest(unittest.TestCase):
         result = self.run_script("apply", auth="oauth")
         self.assertEqual(0, result.returncode, result.stderr)
         self.assertFalse(json.loads(result.stdout)["changed"])
+        self.assertEqual("gateway", json.loads(result.stdout)["server_name"])
         self.assertEqual(original, path.read_text())
 
     def test_oauth_conflicts_are_not_replaced_or_exposed(self) -> None:
@@ -402,33 +408,94 @@ class ConfigureCodexGatewayMcpTest(unittest.TestCase):
             (f'url = "{url}"\ncommand = "some-command"', "transport_conflict"),
         ]
         for config, state in cases:
-            with self.subTest(state=state, config=config):
-                original = f'[mcp_servers.gateway]\n{config}\n'
-                path.write_text(original)
-                status = self.run_script("status", auth=None)
-                self.assertEqual(state, json.loads(status.stdout)["config_status"])
-                result = self.run_script("apply", auth=None)
-                self.assertEqual(3, result.returncode)
-                self.assertEqual("MCP_CONFIG_CONFLICT", json.loads(result.stderr)["code"])
-                self.assertEqual(original, path.read_text())
-                self.assert_secret_not_output(status)
-                self.assert_secret_not_output(result)
+            names = ("planly",) if state == "url_conflict" else ("planly", "gateway")
+            for name in names:
+                with self.subTest(name=name, state=state):
+                    original = f'[mcp_servers.{name}]\n{config}\n'
+                    path.write_text(original)
+                    status = self.run_script("status", auth=None)
+                    self.assertEqual(state, json.loads(status.stdout)["config_status"])
+                    result = self.run_script("apply", auth=None)
+                    self.assertEqual(3, result.returncode)
+                    self.assertEqual("MCP_CONFIG_CONFLICT", json.loads(result.stderr)["code"])
+                    self.assertEqual(original, path.read_text())
+                    self.assert_secret_not_output(status)
+                    self.assert_secret_not_output(result)
 
     def test_oauth_stops_on_project_and_ancestor_overrides(self) -> None:
         for root in (self.project, self.root):
-            with self.subTest(root=root):
-                directory = root / ".codex"
-                directory.mkdir()
-                path = directory / "config.toml"
-                original = '[mcp_servers.gateway]\nenabled = false\n'
+            directory = root / ".codex"
+            directory.mkdir()
+            path = directory / "config.toml"
+            for name in ("planly", "gateway"):
+                with self.subTest(root=root, name=name):
+                    original = f'[mcp_servers.{name}]\nenabled = false\n'
+                    path.write_text(original)
+                    result = self.run_script("apply", auth=None)
+                    self.assertEqual(3, result.returncode)
+                    self.assertEqual("project_override", json.loads(result.stderr)["config_status"])
+                    self.assertFalse((self.codex_home / "config.toml").exists())
+                    self.assertEqual(original, path.read_text())
+            path.unlink()
+            directory.rmdir()
+
+    def test_unrelated_gateway_is_preserved_when_creating_planly(self) -> None:
+        path = self.codex_home / "config.toml"
+        original = '[mcp_servers.gateway]\nurl = "https://other.example/mcp"\ndisabled_tools = ["write"]\n'
+        (self.project / ".env").write_text(f"GATEWAY_MCP_PAT={PAT}\n")
+        for auth in ("oauth", "pat"):
+            with self.subTest(auth=auth):
                 path.write_text(original)
-                result = self.run_script("apply", auth=None)
-                self.assertEqual(3, result.returncode)
-                self.assertEqual("project_override", json.loads(result.stderr)["config_status"])
-                self.assertFalse((self.codex_home / "config.toml").exists())
-                self.assertEqual(original, path.read_text())
-                path.unlink()
-                directory.rmdir()
+                before = self.run_script("status", auth=auth)
+                self.assertEqual("planly", json.loads(before.stdout)["server_name"])
+                first = self.run_script("apply", auth=auth)
+                self.assertEqual(0, first.returncode, first.stderr)
+                self.assertEqual("planly", json.loads(first.stdout)["server_name"])
+                written = path.read_text()
+                self.assertTrue(written.startswith(original))
+                servers = tomllib.loads(written)["mcp_servers"]
+                self.assertEqual(set(servers), {"gateway", "planly"})
+                self.assertEqual(MODULE.system_mcp_url(MODULE.load_system_endpoint()), servers["planly"]["url"])
+                second = self.run_script("apply", auth=auth)
+                self.assertEqual(0, second.returncode, second.stderr)
+                self.assertFalse(json.loads(second.stdout)["changed"])
+                self.assertEqual(written, path.read_text())
+
+    def test_duplicate_planly_connections_require_a_choice(self) -> None:
+        path = self.codex_home / "config.toml"
+        url = MODULE.system_mcp_url(MODULE.load_system_endpoint())
+        original = f'[mcp_servers.planly]\nurl = "{url}"\n[mcp_servers.gateway]\nurl = "{url}"\n'
+        path.write_text(original)
+        (self.project / ".env").write_text(f"GATEWAY_MCP_PAT={PAT}\n")
+        for auth in ("oauth", "pat"):
+            for action in ("status", "apply"):
+                with self.subTest(auth=auth, action=action):
+                    result = self.run_script(action, auth=auth)
+                    self.assertNotEqual(0, result.returncode)
+                    self.assertIn("planly 和 gateway", json.loads(result.stderr)["message"])
+                    self.assertEqual(original, path.read_text())
+                    self.assert_secret_not_output(result)
+
+    def test_reuses_only_matching_legacy_connection_when_new_name_is_occupied(self) -> None:
+        path = self.codex_home / "config.toml"
+        url = MODULE.system_mcp_url(MODULE.load_system_endpoint())
+        foreign = '[mcp_servers.planly]\nurl = "https://other.example/mcp"\n'
+        path.write_text(foreign + f'[mcp_servers."gateway"]\nurl = "{url}"\n')
+        result = self.run_script("apply", auth="oauth")
+        self.assertEqual(0, result.returncode, result.stderr)
+        self.assertEqual("gateway", json.loads(result.stdout)["server_name"])
+        self.assertTrue(path.read_text().startswith(foreign))
+        self.assertEqual(url, tomllib.loads(path.read_text())["mcp_servers"]["gateway"]["oauth_resource"])
+
+    def test_explicit_pat_preserves_an_occupied_planly_name(self) -> None:
+        path = self.codex_home / "config.toml"
+        original = '[mcp_servers.planly]\nurl = "https://other.example/mcp"\n'
+        path.write_text(original)
+        (self.project / ".env").write_text(f"GATEWAY_MCP_PAT={PAT}\n")
+        result = self.run_script("apply", auth="pat")
+        self.assertNotEqual(0, result.returncode)
+        self.assertEqual(original, path.read_text())
+        self.assert_secret_not_output(result)
 
     def test_oauth_refuses_invalid_and_unsupported_config_without_modifying_it(self) -> None:
         path = self.codex_home / "config.toml"
@@ -472,7 +539,7 @@ class ConfigureCodexGatewayMcpTest(unittest.TestCase):
         directory = self.project / ".codex"
         directory.mkdir()
         path = directory / "config.toml"
-        original = '[mcp_servers.other]\nurl = "https://other.example/mcp"\n'
+        original = '[mcp_servers.other]\nurl = "https://other.example/mcp"\n[mcp_servers.gateway]\ncommand = "another-server"\n'
         path.write_text(original)
         result = self.run_script("apply", auth=None)
         self.assertEqual(0, result.returncode, result.stderr)
@@ -503,6 +570,8 @@ class ConfigureCodexGatewayMcpTest(unittest.TestCase):
         result = self.run_script("apply", auth=None)
         self.assertEqual(0, result.returncode, result.stderr)
         config = tomllib.loads(path.read_text())
+        self.assertEqual("gateway", json.loads(result.stdout)["server_name"])
+        self.assertNotIn("planly", config["mcp_servers"])
         self.assertEqual(["write"], config["mcp_servers"]["gateway"]["disabled_tools"])
         self.assertEqual(90, config["mcp_servers"]["gateway"]["tool_timeout_sec"])
         self.assertEqual("public-test-client", config["mcp_servers"]["gateway"]["oauth"]["client_id"])
@@ -570,7 +639,7 @@ class ConfigureCodexGatewayMcpTest(unittest.TestCase):
         self.assertEqual(0, result.returncode, result.stderr)
         self.assertTrue(path.read_text().startswith(original))
         config = tomllib.loads(path.read_text())
-        connection = config["mcp_servers"]["gateway"]
+        connection = config["mcp_servers"]["planly"]
         self.assertEqual("https://new-environment.example/mcp", connection["url"])
         self.assertEqual("https://new-environment.example/mcp", connection["oauth_resource"])
         self.assertEqual(self.oauth_client["client_id"], connection["oauth"]["client_id"])

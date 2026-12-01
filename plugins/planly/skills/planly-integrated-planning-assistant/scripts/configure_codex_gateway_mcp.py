@@ -5,7 +5,8 @@
 OAuth status/apply only inspect configuration and add a missing trusted HTTPS
 server. They never read .env or OAuth credential storage. Login is delegated to
 the host's OAuth UI or
-`codex mcp login gateway --scopes gateway:mcp,offline_access`.
+`codex mcp login <server_name> --scopes gateway:mcp,offline_access`, using the
+name reported by status/apply (planly for new connections).
 
 Only with explicit --auth pat, the PAT is read from <project-root>/.env and
 the apply action writes a
@@ -35,7 +36,8 @@ from typing import Any
 
 
 VARIABLE = "GATEWAY_MCP_PAT"
-SERVER_NAME = "gateway"
+SERVER_NAME = "planly"
+LEGACY_SERVER_NAME = "gateway"
 SYSTEM_ENDPOINT_PATH = (
     Path(__file__).resolve().parent.parent / "config" / "system-endpoint.json"
 )
@@ -235,12 +237,24 @@ def load_config(path: Path) -> tuple[str, dict[str, Any]]:
     return text, data
 
 
-def gateway_config(data: dict[str, Any]) -> dict[str, Any] | None:
-    servers = data.get("mcp_servers")
+def server_config(data: dict[str, Any], server_name: str) -> dict[str, Any] | None:
+    servers = data.get("mcp_servers", {})
     if not isinstance(servers, dict):
-        return None
-    gateway = servers.get(SERVER_NAME)
-    return gateway if isinstance(gateway, dict) else None
+        raise ConfigurationError("MCP 配置结构无效，未修改配置")
+    config = servers.get(server_name)
+    if config is not None and not isinstance(config, dict):
+        raise ConfigurationError(f"MCP 连接 {server_name} 配置结构无效，未修改配置")
+    return config
+
+
+def select_server_name(data: dict[str, Any], url: str) -> str:
+    legacy = server_config(data, LEGACY_SERVER_NAME)
+    if legacy is None or legacy.get("url") != url:
+        return SERVER_NAME
+    current = server_config(data, SERVER_NAME)
+    if current is not None and current.get("url") == url:
+        raise ConfigurationError("planly 和 gateway 均指向 Planly，请确认要使用的连接")
+    return LEGACY_SERVER_NAME
 
 
 def auth_mode(config: dict[str, Any] | None) -> str:
@@ -357,35 +371,37 @@ def verify_pat(pat: str, system_endpoint: dict[str, str]) -> dict[str, Any]:
 
 
 def normalize_table_name(raw_name: str) -> str:
-    normalized = re.sub(r"\s+", "", raw_name)
-    normalized = normalized.replace('"gateway"', "gateway").replace("'gateway'", "gateway")
-    return normalized
+    parts = []
+    for part in raw_name.split("."):
+        name = part.strip()
+        if len(name) >= 2 and name[0] in ("'", '"') and name[-1] == name[0]:
+            name = name[1:-1]
+        parts.append(name)
+    return ".".join(parts)
 
 
-def gateway_table_range(text: str, config: dict[str, Any] | None) -> tuple[int, int] | None:
+def server_table_range(text: str, config: dict[str, Any] | None, server_name: str) -> tuple[int, int] | None:
     lines = text.splitlines(keepends=True)
     start: int | None = None
     end = len(lines)
+    table = f"mcp_servers.{server_name}"
 
     for index, line in enumerate(lines):
         match = TABLE_HEADER_RE.match(line.rstrip("\r\n"))
         if not match:
             continue
         table_name = normalize_table_name(match.group(1))
-        is_gateway = table_name == "mcp_servers.gateway"
-        is_gateway_child = table_name.startswith("mcp_servers.gateway.")
-
-        if start is None and is_gateway:
+        if start is None and table_name == table:
             start = index
             continue
-        if start is not None and not is_gateway_child:
+        if start is not None and not table_name.startswith(table + "."):
             end = index
             break
 
     if start is None:
         if config is not None:
             raise ConfigurationError(
-                "已有 gateway MCP 使用了不受支持的 TOML 写法，未修改配置"
+                f"已有 {server_name} MCP 使用了不受支持的 TOML 写法，未修改配置"
             )
         return None
     return start, end
@@ -400,12 +416,14 @@ def render_config(
     data: dict[str, Any],
     pat: str,
     system_endpoint: dict[str, str],
+    server_name: str | None = None,
 ) -> str:
-    current_gateway = gateway_config(data)
-    table_range = gateway_table_range(original, current_gateway)
     mcp_url = system_mcp_url(system_endpoint)
+    server_name = server_name or select_server_name(data, mcp_url)
+    current = server_config(data, server_name)
+    table_range = server_table_range(original, current, server_name)
     block = (
-        f"[mcp_servers.{SERVER_NAME}]\n"
+        f"[mcp_servers.{server_name}]\n"
         f"url = {toml_string(mcp_url)}\n"
         "http_headers = { Authorization = "
         f"{toml_string('Bearer ' + pat)} }}\n"
@@ -432,13 +450,9 @@ def render_config(
     except tomllib.TOMLDecodeError as exc:
         raise ConfigurationError("生成的 Codex 配置未通过 TOML 校验，未修改配置") from exc
 
-    generated = gateway_config(parsed)
-    expected_authorization = "Bearer " + pat
-    if (
-        not generated
-        or generated.get("url") != mcp_url
-        or generated.get("http_headers", {}).get("Authorization") != expected_authorization
-    ):
+    expected_servers = dict(data.get("mcp_servers", {}))
+    expected_servers[server_name] = {"url": mcp_url, "http_headers": {"Authorization": "Bearer " + pat}}
+    if parsed != {**data, "mcp_servers": expected_servers}:
         raise ConfigurationError("生成的 Gateway MCP 配置校验失败，未修改配置")
     return result
 
@@ -461,22 +475,19 @@ def atomic_write(path: Path, content: str) -> None:
 
 
 def oauth_config_status(
-    data: dict[str, Any], system_endpoint: dict[str, str], oauth_client: dict[str, Any]
+    data: dict[str, Any], system_endpoint: dict[str, str], oauth_client: dict[str, Any],
+    server_name: str | None = None,
 ) -> str:
     """Describe configuration, never infer that OAuth login has completed."""
-    if not system_mcp_url(system_endpoint).startswith("https://"):
+    url = system_mcp_url(system_endpoint)
+    if not url.startswith("https://"):
         raise ConfigurationError("OAuth 自动配置要求 Skill 使用 HTTPS 端点")
-    servers = data.get("mcp_servers", {})
-    if not isinstance(servers, dict):
-        raise ConfigurationError("MCP 配置结构无效，未修改配置")
-    if SERVER_NAME not in servers:
+    config = server_config(data, server_name or select_server_name(data, url))
+    if config is None:
         return "missing"
-    config = servers[SERVER_NAME]
-    if not isinstance(config, dict):
-        raise ConfigurationError("Gateway MCP 配置结构无效，未修改配置")
     if config.get("enabled", True) is not True:
         return "disabled"
-    if config.get("url") != system_mcp_url(system_endpoint):
+    if config.get("url") != url:
         return "url_conflict"
     if any(key in config for key in ("command", "args", "env", "env_vars")):
         return "transport_conflict"
@@ -496,7 +507,7 @@ def oauth_config_status(
     for key in ("client_id", "callback_url"):
         if key in oauth and oauth[key] != oauth_client[key]:
             return "oauth_client_conflict"
-    if "oauth_resource" in config and config["oauth_resource"] != system_mcp_url(system_endpoint):
+    if "oauth_resource" in config and config["oauth_resource"] != url:
         return "oauth_resource_conflict"
     if "scopes" in config and config["scopes"] != oauth_client["scopes"]:
         return "oauth_scope_conflict"
@@ -508,17 +519,21 @@ def oauth_config_status(
 
 
 def merge_oauth_config(
-    original: str, data: dict[str, Any], endpoint: dict[str, str], client: dict[str, Any]
+    original: str, data: dict[str, Any], endpoint: dict[str, str], client: dict[str, Any],
+    server_name: str | None = None,
 ) -> str:
     """Add missing public settings only, preserving policies and other servers."""
-    current = gateway_config(data) or {}
+    url = system_mcp_url(endpoint)
+    server_name = server_name or select_server_name(data, url)
+    current = server_config(data, server_name) or {}
     oauth = current.get("oauth", {})
-    required = {"url": system_mcp_url(endpoint), "oauth_resource": system_mcp_url(endpoint), "scopes": client["scopes"]}
+    server_table = f"mcp_servers.{server_name}"
+    required = {"url": url, "oauth_resource": url, "scopes": client["scopes"]}
     oauth_required = {key: client[key] for key in ("client_id", "callback_url")}
     result = original
     for table, existing, additions in (
-        ("mcp_servers.gateway", current, required),
-        ("mcp_servers.gateway.oauth", oauth, oauth_required),
+        (server_table, current, required),
+        (server_table + ".oauth", oauth, oauth_required),
     ):
         missing = {k: v for k, v in additions.items() if k not in existing}
         if not missing:
@@ -536,7 +551,7 @@ def merge_oauth_config(
             lines.insert(index + 1, assignments)
             result = "".join(lines)
     expected_gateway = {**current, **required, "oauth": {**oauth, **oauth_required}}
-    expected = {**data, "mcp_servers": {**data.get("mcp_servers", {}), SERVER_NAME: expected_gateway}}
+    expected = {**data, "mcp_servers": {**data.get("mcp_servers", {}), server_name: expected_gateway}}
     try:
         parsed = tomllib.loads(result)
     except tomllib.TOMLDecodeError as exc:
@@ -546,8 +561,9 @@ def merge_oauth_config(
     return result
 
 
-def project_overrides_gateway(project_root: Path, config_path: Path) -> bool:
+def project_overrides_server(project_root: Path, config_path: Path, server_name: str, url: str) -> bool:
     """Don't silently add user config shadowed by a project/ancestor config."""
+    other_name = LEGACY_SERVER_NAME if server_name == SERVER_NAME else SERVER_NAME
     for directory in (project_root, *project_root.parents):
         candidate = directory / ".codex" / "config.toml"
         if candidate == config_path:
@@ -555,10 +571,11 @@ def project_overrides_gateway(project_root: Path, config_path: Path) -> bool:
         if candidate.parent.is_symlink():
             raise ConfigurationError("项目 .codex 不能是符号链接，未修改配置")
         _, data = load_config(candidate)
-        servers = data.get("mcp_servers", {})
-        if not isinstance(servers, dict):
-            raise ConfigurationError("项目 MCP 配置结构无效，未修改配置")
-        if SERVER_NAME in servers:
+        if server_config(data, server_name) is not None:
+            return True
+        other = server_config(data, other_name)
+        # A partial overlay can disable an inherited Planly connection.
+        if other is not None and (other.get("url") == url or ("url" not in other and "command" not in other)):
             return True
     return False
 
@@ -575,12 +592,15 @@ def configure_oauth(
         )
     original, data = load_config(config_path)
     oauth_client = load_oauth_client()
-    state = oauth_config_status(data, system_endpoint, oauth_client)
-    if project_overrides_gateway(project_root, config_path):
+    url = system_mcp_url(system_endpoint)
+    server_name = select_server_name(data, url)
+    state = oauth_config_status(data, system_endpoint, oauth_client, server_name)
+    if project_overrides_server(project_root, config_path, server_name, url):
         state = "project_override"
     payload = {
         "ok": True,
         "config_status": state,
+        "server_name": server_name,
         "mcp_auth": "oauth",
         "oauth_login_status": "unknown",
         "connection_status": "unverified",
@@ -602,7 +622,7 @@ def configure_oauth(
 
     changed = state in {"missing", "oauth_client_missing"}
     if changed:
-        updated = merge_oauth_config(original, data, system_endpoint, oauth_client)
+        updated = merge_oauth_config(original, data, system_endpoint, oauth_client, server_name)
         atomic_write(config_path, updated)
     emit({
         **payload,
@@ -620,16 +640,19 @@ def status(
 ) -> None:
     pat = parse_dotenv_value(project_root)
     _, data = load_config(config_path)
-    config = gateway_config(data)
+    url = system_mcp_url(system_endpoint)
+    server_name = select_server_name(data, url)
+    config = server_config(data, server_name)
     headers = config.get("http_headers") if config else None
     authorization = headers.get("Authorization") if isinstance(headers, dict) else None
     emit(
         {
             "ok": True,
             "pat_source": "project_dotenv" if pat else "missing",
+            "server_name": server_name,
             "mcp_configured": config is not None,
             "mcp_url_matches": bool(
-                config and config.get("url") == system_mcp_url(system_endpoint)
+                config and config.get("url") == url
             ),
             "mcp_auth": auth_mode(config),
             "mcp_pat_config_matches_dotenv": bool(pat and authorization == "Bearer " + pat),
@@ -668,7 +691,14 @@ def apply(
         raise SystemExit(3)
 
     original, data = load_config(config_path)
-    updated = render_config(original, data, pat, system_endpoint)
+    url = system_mcp_url(system_endpoint)
+    server_name = select_server_name(data, url)
+    current = server_config(data, server_name)
+    if current is not None and (current.get("url") != url or current.get("enabled", True) is not True):
+        raise ConfigurationError(f"MCP 连接 {server_name} 的地址冲突或连接被禁用，未修改配置")
+    if project_overrides_server(project_root, config_path, server_name, url):
+        raise ConfigurationError("项目配置已覆盖 Planly MCP 连接，未修改配置")
+    updated = render_config(original, data, pat, system_endpoint, server_name)
     changed = updated != original
     if changed:
         atomic_write(config_path, updated)
@@ -681,6 +711,7 @@ def apply(
             "configured": True,
             "changed": changed,
             "mcp_auth": "static_header",
+            "server_name": server_name,
             "pat_verified": True,
             "config_scope": "user",
             "config_path": str(config_path),

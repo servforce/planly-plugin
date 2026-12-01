@@ -8,7 +8,7 @@ Planly 规划助理：Skill + 插件自带 Gateway MCP + 宿主 OAuth；在支�
 | Skill 标识 | `planly-integrated-planning-assistant` |
 | 插件内 MCP 名 | `planly`（业务工具仍为 `gateway.*`） |
 | 展示名称 | Planly 规划助理 |
-| Plugin / Skill 版本 | **1.3.16**（本地候选） |
+| Plugin / Skill 版本 | **1.3.17**（本地候选） |
 | Gateway MCP | `https://app.planly.cn/mcp` |
 | OAuth Issuer | `https://auth.planly.cn/oidc`（由 Gateway 发现元数据提供） |
 
@@ -26,7 +26,7 @@ Planly 规划助理：Skill + 插件自带 Gateway MCP + 宿主 OAuth；在支�
 
 ### 用 Codex CLI 安装 GitHub 版本
 
-以下命令安装 GitHub 已发布的 `v1.3.13`。本地 `1.3.16` 候选尚未发布。
+以下命令安装 GitHub 已发布的 `v1.3.13`。本地 `1.3.17` 候选尚未发布。
 
 ```bash
 codex plugin marketplace add servforce/planly-plugin --ref v1.3.13
@@ -68,7 +68,7 @@ $planly-integrated-planning-assistant 查看我最近成功的任务，并展示
 
 ## MCP Apps UI
 
-任务成功后，用户可从任务状态卡打开排程或路线。插件通过 `gw_gantt` 和 `gw_map` 查询该任务的展示数据。宿主使用 Gateway 已发布的页面资源。只支持文字的宿主通过 `gateway.solver_jobs.get_result` 展示同一任务的业务摘要、明细覆盖范围及详情页链接。
+任务成功后，用户可从任务状态卡打开排程或路线。插件通过 `planly.solver_jobs.get_gantt_card` 和 `planly.solver_jobs.get_route_map_card` 打开对应卡片。只支持文字的宿主通过 `planly.solver_jobs.get_business_result` 展示同一任务的业务摘要、明细覆盖范围及详情页链接。
 
 ## 本地验证
 
@@ -82,6 +82,10 @@ python3 -m unittest discover -s tests -p 'test_*.py' -v
 公开配置更新后执行 `python3 scripts/build_mcp_config.py`。自动化测试使用临时目录和模拟数据，不连接真实账号、不创建任务、不写用户 Codex 配置。真实宿主 OAuth、MCP Apps、地图网络与展示效果按验收清单独立记录。
 
 设置 `PLANLY_CODEX_BIN` 可额外运行真实 Codex 二进制的隔离协议测试，详见验收清单；默认不自动安装客户端。原生 MCP/OAuth 请求与资源读取通过仍不代表实际桌面 UI 已渲染。
+
+## 1.3.17 变更
+
+- 随接入仓更新内置 Skill，使用 Gateway 的 11 个 `planly.` 工具。[版本说明](docs/releases/v1.3.17.md)
 
 ## 1.3.16 变更
 
